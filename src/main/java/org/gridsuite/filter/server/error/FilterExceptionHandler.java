@@ -37,6 +37,7 @@ public class FilterExceptionHandler
     protected HttpStatus mapStatus(FilterBusinessErrorCode code) {
         return switch (code) {
             case FILTER_CYCLE_DETECTED -> HttpStatus.BAD_REQUEST;
+            case MISSING_NETWORK -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
     }
 
