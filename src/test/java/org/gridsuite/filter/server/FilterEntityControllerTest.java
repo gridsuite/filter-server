@@ -15,6 +15,7 @@ import com.jayway.jsonpath.spi.json.JacksonJsonProvider;
 import com.jayway.jsonpath.spi.json.JsonProvider;
 import com.jayway.jsonpath.spi.mapper.JacksonMappingProvider;
 import com.jayway.jsonpath.spi.mapper.MappingProvider;
+import com.powsybl.commons.PowsyblException;
 import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.test.*;
 import com.powsybl.network.store.client.NetworkStoreService;
@@ -48,6 +49,7 @@ import org.springframework.messaging.Message;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -106,6 +108,7 @@ class FilterEntityControllerTest {
     private static final UUID NETWORK_UUID_5 = UUID.fromString("11111111-7977-4592-2222-88027e4254e7");
     private static final UUID NETWORK_UUID_6 = UUID.fromString("11111111-7977-4592-2222-88027e4254e8");
     private static final UUID NETWORK_NOT_FOUND_UUID = UUID.fromString("88888888-7977-3333-9999-88027e4254e7");
+    private static final UUID NETWORK_NOT_FOUND_UUID_2 = UUID.fromString("88888888-7977-3333-9999-88027e4254e8");
     private static final String VARIANT_ID_1 = "variant_1";
     private static final String USER_ID_HEADER = "userId";
 
@@ -147,6 +150,8 @@ class FilterEntityControllerTest {
         given(networkStoreService.getNetwork(NETWORK_UUID_5, PreloadingStrategy.COLLECTION)).willReturn(network5);
         given(networkStoreService.getNetwork(NETWORK_UUID_6, PreloadingStrategy.COLLECTION)).willReturn(network6);
         given(networkStoreService.getNetwork(NETWORK_NOT_FOUND_UUID, PreloadingStrategy.COLLECTION)).willReturn(null);
+        given(networkStoreService.getNetwork(NETWORK_NOT_FOUND_UUID_2, PreloadingStrategy.COLLECTION))
+                .willThrow(new PowsyblException("Network '" + NETWORK_NOT_FOUND_UUID_2 + "' not found"));
 
         Configuration.setDefaults(new Configuration.Defaults() {
 
@@ -1621,6 +1626,34 @@ class FilterEntityControllerTest {
                         .value(containsString("Cannot export bus ids for non-voltage level filters")));
 
         deleteFilter(filterId);
+    }
+
+    @Test
+    void networkMissingWhenFilterEvaluating() throws Exception {
+        UUID filterId = UUID.fromString("77614d91-c168-4f89-8fb9-77a23729e88e");
+
+        // Build a filter AND with only an IN operator for VOLTAGE_LEVEL_ID
+        StringExpertRule stringInRule = StringExpertRule.builder().values(new HashSet<>(Arrays.asList("VLGEN", "VLLOAD")))
+                .field(FieldType.VOLTAGE_LEVEL_ID).operator(OperatorType.IN).build();
+        CombinatorExpertRule inFilter = CombinatorExpertRule.builder().combinator(CombinatorType.AND).rules(Collections.singletonList(stringInRule)).build();
+
+        ExpertFilter expertFilter = new ExpertFilter(filterId, new Date(), EquipmentType.VOLTAGE_LEVEL, inFilter);
+
+        // check network is null
+        mvc.perform(post(URL_TEMPLATE + "/evaluate").param("networkUuid", NETWORK_NOT_FOUND_UUID.toString())
+                        .content(objectMapper.writeValueAsString(expertFilter))
+                        .contentType(APPLICATION_JSON))
+                .andExpect(status().isInternalServerError());
+
+        // check getNetwork return powsybl exception
+        MvcResult result = mvc.perform(post(URL_TEMPLATE + "/evaluate").param("networkUuid", NETWORK_NOT_FOUND_UUID_2.toString())
+                        .content(objectMapper.writeValueAsString(expertFilter))
+                        .contentType(APPLICATION_JSON))
+                .andExpect(status().isInternalServerError()).andReturn();
+        String message = result.getResponse().getContentAsString();
+        Assertions.assertThat(message)
+                .contains("Network with UUID " + NETWORK_NOT_FOUND_UUID_2 + " is not found")
+                .contains("\"businessErrorCode\":\"filter.missingNetwork\"");
     }
 
 }
