@@ -54,6 +54,7 @@
         <sonar.coverage.exclusions>**/migrations/**/*</sonar.coverage.exclusions>
         <sonar.organization>gridsuite</sonar.organization>
         <sonar.projectKey>org.gridsuite:filter-server</sonar.projectKey>
+        <filter.version>2.1.0</filter.version>
     </properties>
 
     <build>
